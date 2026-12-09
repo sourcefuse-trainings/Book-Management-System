@@ -1,8 +1,24 @@
 import {inject, service} from '@loopback/core';
-import {authenticate} from '@loopback/authentication';
-import {SecurityBindings, UserProfile} from '@loopback/security';
-import {post, get, patch, requestBody, response, param} from '@loopback/rest';
-import {repository, Repository} from '@loopback/repository';
+import {
+  authenticate,
+  STRATEGY,
+  AuthenticationBindings,
+} from 'loopback4-authentication';
+import {OPERATION_SECURITY_SPEC} from '@sourceloop/core';
+import {UserProfile} from '@loopback/security';
+import {authorize} from 'loopback4-authorization';
+import {Permissions} from '../authorization/permissions';
+import {
+  post,
+  get,
+  patch,
+  requestBody,
+  response,
+  param,
+  HttpErrors,
+} from '@loopback/rest';
+import {repository} from '@loopback/repository';
+
 import {UserRepository} from '../repositories';
 import {ChatService} from '../services';
 
@@ -10,17 +26,27 @@ export class ChatController {
   constructor(
     @service(ChatService)
     public chatService: ChatService,
+
     @repository(UserRepository)
     public userRepository: UserRepository,
   ) {}
 
-  @authenticate('jwt')
-  @post('/chat/send')
-  @response(200, {
-    description: 'Send Chat Message',
+  @authenticate(STRATEGY.BEARER, {
+    passReqToCallback: true,
+  })
+  @authorize({
+    permissions: [Permissions.CreateChat],
+  })
+  @post('/chat/send', {
+    security: [{HTTPBearer: []}],
+    responses: {
+      '200': {
+        description: 'Send Chat Messages',
+      },
+    },
   })
   async sendMessage(
-    @inject(SecurityBindings.USER)
+    @inject(AuthenticationBindings.CURRENT_USER)
     currentUser: UserProfile,
 
     @requestBody({
@@ -28,7 +54,7 @@ export class ChatController {
         'application/json': {
           schema: {
             type: 'object',
-            required: ['receiver_id', 'message'],
+            required: ['message'],
             properties: {
               receiver_id: {
                 type: 'number',
@@ -42,26 +68,115 @@ export class ChatController {
       },
     })
     body: {
-      receiver_id: number;
+      receiver_id?: number;
       message: string;
     },
-  ) {
-    console.log('Current User ID:', currentUser.id);
+  ): Promise<any> {
+    const currentUserId = Number(currentUser.id);
+
+    const roleName =
+      typeof currentUser.role === 'string'
+        ? currentUser.role
+        : currentUser.role?.name;
+
+    console.log('Current User ID:', currentUserId);
     console.log('Current User Role:', currentUser.role);
-    console.log('Receiver ID:', body.receiver_id);
+
+    let receiverId: number;
+
+    if (roleName === 'USER') {
+      const admin = await this.userRepository.findOne({
+        where: {
+          role_id: 1,
+        },
+        fields: {
+          id: true,
+        },
+      });
+
+      if (!admin) {
+        throw new HttpErrors.NotFound('Admin user not found');
+      }
+
+      receiverId = Number(admin.id);
+    } else if (roleName === 'ADMIN') {
+      if (!body.receiver_id) {
+        throw new HttpErrors.BadRequest('receiver_id is required for admin');
+      }
+
+      receiverId = Number(body.receiver_id);
+
+      const user = await this.userRepository.findOne({
+        where: {
+          id: receiverId,
+          role_id: 2,
+        },
+        fields: {
+          id: true,
+        },
+      });
+
+      if (!user) {
+        throw new HttpErrors.NotFound('Selected user not found');
+      }
+    } else {
+      throw new HttpErrors.Forbidden('Invalid User role');
+    }
+
+    console.log('Receiver ID:', receiverId);
+
     return this.chatService.sendMessage(
-      Number(currentUser.id),
-      body.receiver_id,
+      currentUserId,
+      receiverId,
       body.message,
     );
   }
 
-  @authenticate('jwt')
-  @get('/chat/users')
-  @response(200, {
-    description: 'Get all users for admin chat',
+  @authenticate(STRATEGY.BEARER)
+  @authorize({
+    permissions: [Permissions.ReadChat],
   })
-  async getUsers() {
+  @get('/chat/admin', {
+    security: [{HTTPBearer: []}],
+    responses: {
+      '200': {
+        description: 'Get Admin User',
+      },
+    },
+  })
+  async getAdmin(): Promise<any> {
+    const admin = await this.userRepository.findOne({
+      where: {
+        role_id: 1,
+      },
+      fields: {
+        id: true,
+        first_name: true,
+        last_name: true,
+        email: true,
+      },
+    });
+
+    if (!admin) {
+      throw new HttpErrors.NotFound('Admin User Not Found');
+    }
+
+    return admin;
+  }
+
+  @authenticate(STRATEGY.BEARER)
+  @authorize({
+    permissions: [Permissions.ReadChat],
+  })
+  @get('/chat/users', {
+    security: [{HTTPBearer: []}],
+    responses: {
+      '200': {
+        description: 'Get All Users For Admin Chat',
+      },
+    },
+  })
+  async getUsers(): Promise<any[]> {
     return this.userRepository.find({
       where: {
         role_id: 2,
@@ -76,34 +191,133 @@ export class ChatController {
     });
   }
 
-  @authenticate('jwt')
-  @get('/chat/conversation/{userId}')
-  @response(200, {
-    description: 'Conversation',
+  @authenticate(STRATEGY.BEARER, {
+    passReqToCallback: true,
+  })
+  @authorize({
+    permissions: [Permissions.ReadChat],
+  })
+  @get('/chat/conversation/{userId}', {
+    security: [{HTTPBearer: []}],
+    responses: {
+      '200': {
+        description: 'Conversation',
+      },
+    },
   })
   async getConversation(
-    @inject(SecurityBindings.USER)
+    @inject(AuthenticationBindings.CURRENT_USER)
     currentUser: UserProfile,
 
     @param.path.number('userId')
     userId: number,
-  ) {
-    return this.chatService.getConversation(Number(currentUser.id), userId);
+  ): Promise<any> {
+    const currentUserId = Number(currentUser.id);
+
+    const roleName =
+      typeof currentUser.role === 'string'
+        ? currentUser.role
+        : currentUser.role?.name;
+
+    console.log('Current User ID:', currentUserId);
+    console.log('Current User Role:', currentUser.role);
+
+    let receiverId: number;
+
+    if (roleName === 'USER') {
+      const admin = await this.userRepository.findOne({
+        where: {
+          role_id: 1,
+        },
+        fields: {
+          id: true,
+        },
+      });
+
+      if (!admin) {
+        throw new HttpErrors.NotFound('Admin User Not Found');
+      }
+
+      receiverId = Number(admin.id);
+    } else if (roleName === 'ADMIN') {
+      receiverId = Number(userId);
+
+      const user = await this.userRepository.findOne({
+        where: {
+          id: receiverId,
+          role_id: 2,
+        },
+        fields: {
+          id: true,
+        },
+      });
+
+      if (!user) {
+        throw new HttpErrors.NotFound('Selected User Not Found');
+      }
+    } else {
+      throw new HttpErrors.Forbidden('Invalid User Role');
+    }
+
+    console.log('Conversation Receiver ID:', receiverId);
+
+    return this.chatService.getConversation(currentUserId, receiverId);
   }
 
-  @authenticate('jwt')
-  @patch('/chat/read/{id}')
-  @response(200, {
-    description: 'Mark message as read',
+  @authenticate(STRATEGY.BEARER)
+  @authorize({
+    permissions: [Permissions.UpdateChat],
+  })
+  @patch('/chat/read/{id}', {
+    security: [{HTTPBearer: []}],
+    responses: {
+      '200': {
+        description: 'Message marked as read',
+      },
+    },
   })
   async markAsRead(
-    @param.path.number('id')
-    id: number,
-  ) {
-    await this.chatService.markAsRead(id);
+    @inject(AuthenticationBindings.CURRENT_USER)
+    currentUser: UserProfile,
+
+    @param.path.string('id')
+    id: string,
+  ): Promise<{message: string}> {
+    await this.chatService.markAsRead(id, Number(currentUser.id));
 
     return {
-      message: 'Message marked as read',
+      message: 'Message Marked As Read',
+    };
+  }
+
+  @authenticate(STRATEGY.BEARER)
+  @authorize({
+    permissions: [Permissions.ReadChat],
+  })
+  @get('/chat/me', {
+    security: [{HTTPBearer: []}],
+    responses: {
+      '200': {
+        description: 'Get Current User Chat Identity',
+      },
+    },
+  })
+  async getCurrentChatIdentity(
+    @inject(AuthenticationBindings.CURRENT_USER)
+    currentUser: UserProfile,
+  ): Promise<{userId: number; chatUserId: string}> {
+    const userId = Number(currentUser.id);
+
+    if (!Number.isSafeInteger(userId) || userId <= 0) {
+      throw new HttpErrors.Unauthorized('Invalid current user');
+    }
+
+    const chatUserId =
+      await this.chatService.getChatUserId(userId);
+
+    return {
+      userId,
+      chatUserId,
     };
   }
 }

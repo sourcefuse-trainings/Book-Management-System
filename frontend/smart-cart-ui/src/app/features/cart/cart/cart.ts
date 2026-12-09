@@ -27,8 +27,6 @@ export class Cart implements OnInit {
   loadCart(): void {
     this.cartService.getCart().subscribe({
       next: (response) => {
-        console.log('Cart Response:', response);
-
         this.cartItems = [...response];
 
         this.totalAmount = 0;
@@ -46,9 +44,7 @@ export class Cart implements OnInit {
   }
   increaseQuantity(item: any): void {
     this.cartService.updateQuantity(item.id, item.quantity + 1).subscribe({
-      next: (response) => {
-        console.log(response);
-
+      next: () => {
         this.loadCart();
       },
 
@@ -80,9 +76,7 @@ export class Cart implements OnInit {
   }
   removeCart(item: any): void {
     this.cartService.removeCart(item.id).subscribe({
-      next: (response) => {
-        console.log(response);
-
+      next: () => {
         this.cartItems = this.cartItems.filter((cart) => cart.id !== item.id);
 
         this.cdr.detectChanges();
@@ -105,8 +99,7 @@ export class Cart implements OnInit {
     }
 
     this.orderService.placeOrder(this.shippingAddress).subscribe({
-      next: (response) => {
-        console.log(response);
+      next: () => {
 
         alert('Order placed successfully');
 

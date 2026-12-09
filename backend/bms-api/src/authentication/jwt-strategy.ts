@@ -37,9 +37,8 @@ export class JWTStrategy implements AuthenticationStrategy {
         'Invalid Authorization header.',
       );
     }
-
     const token = parts[1];
-
-    return this.tokenService.verifyToken(token);
+    const userProfile = await this.tokenService.verifyToken(token);
+    return userProfile;
   }
 }

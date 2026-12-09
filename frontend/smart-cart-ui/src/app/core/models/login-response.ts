@@ -1,3 +1,6 @@
 export interface LoginResponse {
-  token: string;
+  accessToken: string;
+  refreshToken: string;
+  tokenType: 'Bearer';
+  expireIn: string;
 }

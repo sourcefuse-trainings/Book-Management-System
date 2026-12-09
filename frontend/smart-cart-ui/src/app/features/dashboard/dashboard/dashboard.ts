@@ -11,16 +11,20 @@ import { Auth } from '../../../core/services/auth';
   styleUrl: './dashboard.scss',
 })
 export class Dashboard {
-
   private auth = inject(Auth);
   private router = inject(Router);
 
   logout(): void {
-
-    this.auth.logout();
-
-    this.router.navigate(['/login']);
-
+    this.auth.logout().subscribe({
+      next: () => {
+        this.auth.clearToken();
+        this.router.navigate(['/login']);
+      },
+      error: (error) => {
+        console.error('Logout failed:', error);
+        this.auth.clearToken();
+        this.router.navigate(['/login']);
+      },
+    });
   }
-
 }
