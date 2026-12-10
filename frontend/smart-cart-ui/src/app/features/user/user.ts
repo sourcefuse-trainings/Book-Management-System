@@ -1,15 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import { Api } from '../../core/services/api';
 import { User } from '../../core/models/user';
-import { Observable,  } from 'rxjs';
+import { Observable } from 'rxjs';
 
 @Injectable({
   providedIn: 'root',
 })
 export class UserService {
-
   private api = inject(Api);
-
 
   getUsers(): Observable<User[]> {
     return this.api.get<User[]>('users');
@@ -26,5 +24,4 @@ export class UserService {
   deleteUser(id: number): Observable<void> {
     return this.api.delete<void>(`users/${id}`);
   }
-
 }

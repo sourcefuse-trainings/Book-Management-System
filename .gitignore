@@ -43,6 +43,7 @@ pids
 *.pid
 *.seed
 *.pid.lock
-node_modules/
-/dist
-.env
+
+# Local backup copies
+/backend/bms-api-backup/
+/frontend-backup/
